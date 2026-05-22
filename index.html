@@ -1,0 +1,346 @@
+<!DOCTYPE html>
+<html lang="it" data-theme="light">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Genesys + Entra SSO Test</title>
+
+  <script src="https://cdn.jsdelivr.net/npm/@azure/msal-browser@4.7.0/lib/msal-browser.min.js"></script>
+
+  <style>
+    body {
+      font-family: Arial, sans-serif;
+      background: #f4f4f4;
+      margin: 0;
+      padding: 20px;
+    }
+    .container {
+      display: grid;
+      grid-template-columns: 320px 1fr;
+      gap: 20px;
+    }
+    .card {
+      background: white;
+      border-radius: 10px;
+      padding: 20px;
+      box-shadow: 0 2px 10px rgba(0, 0, 0, 0.1);
+    }
+    button {
+      padding: 12px 16px;
+      border: none;
+      border-radius: 6px;
+      cursor: pointer;
+      margin-top: 10px;
+      width: 100%;
+      font-size: 16px;
+    }
+    .primary {
+      background: #0066cc;
+      color: white;
+    }
+    .secondary {
+      background: #e6e6e6;
+    }
+    iframe {
+      width: 100%;
+      height: 850px;
+      border: none;
+      border-radius: 10px;
+      background: white;
+    }
+    .status {
+      margin-top: 20px;
+      padding: 10px;
+      border-radius: 6px;
+      background: #f0f0f0;
+    }
+    .ok {
+      color: green;
+      font-weight: bold;
+    }
+    .ko {
+      color: #cc0000;
+      font-weight: bold;
+    }
+    .log {
+      margin-top: 20px;
+      background: #111;
+      color: #00ff88;
+      padding: 10px;
+      border-radius: 8px;
+      height: 250px;
+      overflow: auto;
+      font-family: monospace;
+      font-size: 12px;
+      white-space: pre-wrap;
+    }
+  </style>
+</head>
+<body>
+<div class="container">
+
+  <div class="card">
+    <h2>Genesys + Entra Test</h2>
+    <p>Login Entra tramite MSAL e test Embedded Framework Genesys.</p>
+
+    <hr>
+
+    <h3>Configurazione</h3>
+    <p><b>Org:</b><br>bizmaticasistemispa1</p>
+    <p><b>Provider SSO:</b><br>e8d8b585-4223-444f-bb3c-a3b537800649</p>
+
+    <button class="primary" id="loginBtn">Login Entra</button>
+    <button class="secondary" id="loadBtn">Carica Genesys</button>
+    <button class="secondary" id="openBtn">Apri Genesys Diretto</button>
+    <button class="secondary" id="resetBtn">Reset</button>
+
+    <div class="status">
+      <div id="entraStatus" class="ko">Entra: NON autenticato</div>
+      <div id="genesysStatus" class="ko" style="margin-top:10px;">Genesys: NON caricato</div>
+    </div>
+
+    <div class="log" id="log"></div>
+  </div>
+
+  <div class="card">
+    <h2>Embedded Framework</h2>
+    <iframe id="genesysFrame"></iframe>
+  </div>
+
+</div>
+
+<script>
+const msalConfig = {
+  auth: {
+    clientId: "bb536727-c349-437d-9c4b-821d1fab5ed2",
+    authority: "https://login.microsoftonline.com/87061406-ee9a-474d-baa8-298fdd03e60a",
+    redirectUri: "http://localhost:3000",
+    navigateToLoginRequestUrl: false
+  },
+  cache: {
+    cacheLocation: "localStorage"
+  }
+};
+
+const loginRequest = {
+  scopes: ["openid", "profile", "email"]
+};
+
+const msalInstance = new msal.PublicClientApplication(msalConfig);
+
+const frame = document.getElementById("genesysFrame");
+const entraStatus = document.getElementById("entraStatus");
+const genesysStatus = document.getElementById("genesysStatus");
+const logDiv = document.getElementById("log");
+
+let busy = false;
+
+function log(msg) {
+  const line = `[${new Date().toLocaleTimeString()}] ${msg}`;
+  logDiv.textContent += line + "\n";
+  logDiv.scrollTop = logDiv.scrollHeight;
+}
+
+function setEntra(ok, text) {
+  entraStatus.className = ok ? "ok" : "ko";
+  entraStatus.textContent = "Entra: " + text;
+  log("Entra -> " + text);
+}
+
+function setGenesys(ok, text) {
+  genesysStatus.className = ok ? "ok" : "ko";
+  genesysStatus.textContent = "Genesys: " + text;
+  log("Genesys -> " + text);
+}
+
+function hasEntraSession() {
+  const accounts = msalInstance.getAllAccounts();
+  if (accounts.length > 0) {
+    msalInstance.setActiveAccount(accounts[0]);
+    return true;
+  }
+  return !!msalInstance.getActiveAccount();
+}
+
+function buildGenesysUrl() {
+  const params = new URLSearchParams({
+    orgName: "bizmaticasistemispa1",
+    provider: "e8d8b585-4223-444f-bb3c-a3b537800649",
+    enableFrameworkClientId: "true",
+    dedicatedLoginWindow: "true"
+  });
+  return "https://apps.mypurecloud.de/crm/embeddableFramework.html?" + params.toString();
+}
+
+function loadGenesys() {
+  log("loadGenesys() called");
+  if (busy) {
+    log("loadGenesys bloccato: busy=true");
+    return;
+  }
+
+  if (!hasEntraSession()) {
+    setEntra(false, "Prima fai login Entra");
+    setGenesys(false, "Bloccato: no sessione Entra");
+    log("Nessuna sessione Entra attiva, non carico Genesys");
+    return;
+  }
+
+  const url = buildGenesysUrl();
+  log("Carico iframe Genesys:");
+  log(url);
+  frame.src = url;
+  setGenesys(true, "Iframe caricato");
+}
+
+async function logoutGenesys() {
+  log("logoutGenesys() called");
+  try {
+    if (window.PureCloud && window.PureCloud.User && typeof window.PureCloud.User.logOut === "function") {
+      log("Trovata window.PureCloud.User.logOut()");
+      window.PureCloud.User.logOut();
+      log("Logout Genesys richiesto");
+      return true;
+    }
+
+    log("window.PureCloud.User.logOut() non disponibile");
+    if (frame && frame.contentWindow) {
+      frame.contentWindow.postMessage({ type: "logout" }, "*");
+      log("Logout Genesys richiesto via postMessage fallback");
+      return true;
+    }
+  } catch (e) {
+    log("Errore logoutGenesys: " + e);
+  }
+
+  return false;
+}
+
+async function init() {
+  await msalInstance.initialize();
+
+  try {
+    const response = await msalInstance.handleRedirectPromise();
+    log("handleRedirectPromise completato");
+
+    if (response && response.account) {
+      msalInstance.setActiveAccount(response.account);
+      log("Redirect response account presente");
+      setEntra(true, response.account.username);
+      setTimeout(loadGenesys, 200);
+      return;
+    }
+
+    const accounts = msalInstance.getAllAccounts();
+    if (accounts.length > 0) {
+      msalInstance.setActiveAccount(accounts[0]);
+      log("Account già presente in cache");
+      setEntra(true, accounts[0].username);
+      setTimeout(loadGenesys, 200);
+    } else {
+      setEntra(false, "NON autenticato");
+      setGenesys(false, "NON caricato");
+    }
+  } catch (e) {
+    log("Errore init: " + e);
+  }
+}
+
+async function login() {
+  log("login() called");
+  if (busy) {
+    log("login bloccato: busy=true");
+    return;
+  }
+
+  try {
+    busy = true;
+    log("Chiamo msalInstance.loginPopup()");
+    const result = await msalInstance.loginPopup(loginRequest);
+    log("loginPopup resolved");
+
+    if (result && result.account) {
+      msalInstance.setActiveAccount(result.account);
+      setEntra(true, result.account.username);
+      log("Login Entra OK: " + result.account.username);
+      setTimeout(() => {
+        busy = false;
+        loadGenesys();
+      }, 200);
+    } else {
+      log("loginPopup resolved ma senza account");
+      busy = false;
+    }
+  } catch (e) {
+    log("Errore loginPopup: " + e);
+    setEntra(false, "Errore login");
+    busy = false;
+  }
+}
+
+function openDirect() {
+  log("openDirect() called");
+  const url = buildGenesysUrl();
+  window.open(url, "_blank");
+}
+
+async function resetAll() {
+  log("resetAll() called");
+  if (busy) {
+    log("reset bloccato: busy=true");
+    return;
+  }
+
+  busy = true;
+
+  try {
+    log("Fase 1: logout Genesys");
+    const genesysLoggedOut = await logoutGenesys();
+    log("Logout Genesys eseguito: " + genesysLoggedOut);
+
+    await new Promise(r => setTimeout(r, 800));
+
+    log("Fase 2: svuoto iframe");
+    frame.src = "about:blank";
+    setGenesys(false, "Reset");
+
+    log("Fase 3: logout Entra");
+    const accounts = msalInstance.getAllAccounts();
+    log("Account MSAL trovati: " + accounts.length);
+
+    if (accounts.length) {
+      log("Chiamo msalInstance.logoutPopup()");
+      await msalInstance.logoutPopup({
+        account: accounts[0]
+      });
+      log("logoutPopup completato");
+    } else {
+      log("Nessun account MSAL da disconnettere");
+    }
+
+    msalInstance.setActiveAccount(null);
+    log("Active account resettato a null");
+    setEntra(false, "Logout");
+  } catch (e) {
+    log("Errore resetAll: " + e);
+  } finally {
+    setTimeout(() => {
+      busy = false;
+      log("Reset completato, busy=false");
+    }, 500);
+  }
+}
+
+document.getElementById("loginBtn").addEventListener("click", login);
+document.getElementById("loadBtn").addEventListener("click", loadGenesys);
+document.getElementById("openBtn").addEventListener("click", openDirect);
+document.getElementById("resetBtn").addEventListener("click", resetAll);
+
+frame.addEventListener("load", () => {
+  log("Iframe loaded");
+});
+
+init();
+</script>
+</body>
+</html>
